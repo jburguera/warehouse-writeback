@@ -33,6 +33,13 @@ CREATE TABLE IF NOT EXISTS diff_findings (
     before        VARCHAR,
     after         VARCHAR
 );
+-- Counts of each diff run per system, read by `writeback report`.
+CREATE TABLE IF NOT EXISTS diff_summary (
+    run_id        BIGINT NOT NULL,
+    target_system VARCHAR NOT NULL,
+    figure        VARCHAR NOT NULL,
+    value         BIGINT NOT NULL
+);
 -- Same value, different format: not a difference.
 CREATE OR REPLACE MACRO norm_value(field, v) AS CASE
     WHEN field = 'email' THEN lower(regexp_replace(v, '\\s+', '', 'g'))
@@ -109,6 +116,8 @@ def run_diff(con, golden_csv: Path, exports_dir: Path,
             for (entity_id, person_id), fields in changes.items())
 
         summary[name] = {
+            "target_records": con.execute(
+                "SELECT count(*) FROM export_raw").fetchone()[0],
             "open_differences": len(changes),
             "intents_created": created,
             "protected_differences": len(
@@ -116,4 +125,6 @@ def run_diff(con, golden_csv: Path, exports_dir: Path,
             "missing_in_target": len(
                 {f[0] for f in findings if f[3] == "missing"}),
         }
+        con.executemany("INSERT INTO diff_summary VALUES (?, ?, ?, ?)",
+                        [[run_id, name, k, v] for k, v in summary[name].items()])
     return summary

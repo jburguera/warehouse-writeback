@@ -1,4 +1,5 @@
-"""Command-line entry point. More subcommands are added in later blocks."""
+"""Command-line entry point: generate data with `python -m generator`,
+then diff, run, export-live, verify-audit and report."""
 
 import argparse
 from pathlib import Path
@@ -38,7 +39,16 @@ def build_parser() -> argparse.ArgumentParser:
                      help="where the live API state is saved after a real run")
     run.add_argument("--plan", type=Path, default=Path("build/dry_run_plan.csv"))
 
+    export = sub.add_parser(
+        "export-live", help="export the live API state like yesterday's export")
+    export.add_argument("--data", type=Path, default=Path("data"),
+                        help="initial state, used if nothing was saved yet")
+    export.add_argument("--state-dir", type=Path, default=Path("build"),
+                        help="where the last real run saved the live state")
+    export.add_argument("--out", type=Path, default=Path("build/exports"))
+
     sub.add_parser("verify-audit", help="check the audit log hash chain")
+    sub.add_parser("report", help="print the figures of the whole run")
     return parser
 
 
@@ -79,6 +89,25 @@ def cmd_run(args) -> int:
     return 0
 
 
+def cmd_export_live(args) -> int:
+    from writeback.export import export_live
+    from writeback.targets import TARGETS
+    from writeback.worker import load_state
+
+    states = {n: load_state(n, args.data, args.state_dir) for n in TARGETS}
+    for system, n in export_live(states, args.out).items():
+        print(f"{system} exported_records={n} -> {args.out / (system + '_export.csv')}")
+    return 0
+
+
+def cmd_report(args) -> int:
+    from writeback.report import compute_figures, format_table
+
+    with duckdb.connect(str(args.db)) as con:
+        print(format_table(compute_figures(con)))
+    return 0
+
+
 def cmd_verify_audit(args) -> int:
     from writeback.audit import first_broken, read_chain
 
@@ -99,7 +128,11 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_diff(args)
     if args.command == "run":
         return cmd_run(args)
+    if args.command == "export-live":
+        return cmd_export_live(args)
     if args.command == "verify-audit":
         return cmd_verify_audit(args)
+    if args.command == "report":
+        return cmd_report(args)
     parser.print_help()
     return 0

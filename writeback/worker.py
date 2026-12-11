@@ -41,6 +41,16 @@ CREATE TABLE IF NOT EXISTS api_requests (
     entity_id     VARCHAR NOT NULL,
     http_status   INTEGER NOT NULL
 );
+-- What each dry run would do (also written to build/dry_run_plan.csv).
+CREATE TABLE IF NOT EXISTS dry_run_plan (
+    run_id            BIGINT NOT NULL,
+    intent_id         BIGINT NOT NULL,
+    target_system     VARCHAR NOT NULL,
+    entity_id         VARCHAR NOT NULL,
+    planned_action    VARCHAR NOT NULL,
+    fields            VARCHAR NOT NULL,
+    changed_in_target VARCHAR NOT NULL
+);
 """
 
 
@@ -242,17 +252,30 @@ class Worker:
         return plan
 
 
+def insert_many(con, sql: str, rows: list[list]) -> None:
+    """executemany, but DuckDB refuses an empty list: a run with nothing
+    to send (the second run) has no requests to log."""
+    if rows:
+        con.executemany(sql, rows)
+
+
 def load_apis(data_dir: Path, state_dir: Path,
               clock: SimulatedClock) -> dict[str, SimulatedApi]:
     """Start from the state saved by the last real run, if there is one."""
     apis = {}
     for name, spec in TARGETS.items():
         api = SimulatedApi.from_data(spec, data_dir, clock)
-        saved = state_dir / f"{name}_live.json"
-        if saved.exists():
-            api.state = json.loads(saved.read_text("utf-8"))
+        api.state = load_state(name, data_dir, state_dir)
         apis[name] = api
     return apis
+
+
+def load_state(name: str, data_dir: Path, state_dir: Path) -> dict:
+    """Live state of one API: the last saved one, else the initial one."""
+    saved = Path(state_dir) / f"{name}_live.json"
+    if not saved.exists():
+        saved = Path(data_dir) / "targets" / f"{name}_live.json"
+    return json.loads(saved.read_text("utf-8"))
 
 
 def start_clock(con) -> SimulatedClock:
@@ -282,16 +305,18 @@ def execute(con, apis: dict[str, SimulatedApi], clock: SimulatedClock, *,
 
     if dry_run:
         plan = worker.dry_run()
+        insert_many(
+            con, f"INSERT INTO dry_run_plan VALUES (?, {', '.join('?' * len(PLAN_COLUMNS))})",
+            [[run_id, *(row[c] for c in PLAN_COLUMNS)] for row in plan])
         if plan_path is not None:
             write_plan(plan_path, plan)
     else:
         worker.run()
 
     for name, api in apis.items():
-        con.executemany(
-            "INSERT INTO api_requests VALUES (?, ?, ?, ?, ?, ?)",
-            [[run_id, utc_naive(r.at), name, r.method, r.entity_id, r.status]
-             for r in api.requests[logged[name]:]])
+        insert_many(con, "INSERT INTO api_requests VALUES (?, ?, ?, ?, ?, ?)",
+                    [[run_id, utc_naive(r.at), name, r.method, r.entity_id,
+                      r.status] for r in api.requests[logged[name]:]])
     con.execute("UPDATE worker_runs SET finished_at = ? WHERE run_id = ?",
                 [utc_naive(clock.now()), run_id])
     return run_id
