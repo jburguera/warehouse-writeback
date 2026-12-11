@@ -5,6 +5,7 @@ import shutil
 from datetime import timedelta
 
 import duckdb
+import httpx
 import pytest
 
 from tests.conftest import DATA, read_csv
@@ -41,7 +42,9 @@ UNION ALL SELECT 'status_failed_' || last_error, target_system, count(*) FROM ou
 UNION ALL SELECT 'status_' || status, target_system, count(*) FROM outbox
     WHERE status IN ('verification_failed', 'conflict') GROUP BY ALL
 UNION ALL SELECT 'fields_written', target_system, sum(len(json_keys(changes)))
-    FROM outbox WHERE status = 'done' GROUP BY ALL
+    FROM outbox WHERE status = 'done' AND intent_id NOT IN (
+        SELECT intent_id FROM audit_log WHERE action = 'skip_already_applied')
+    GROUP BY ALL
 UNION ALL SELECT 'put_attempts', target_system, count(*) FROM api_requests
     JOIN worker_runs USING (run_id) WHERE mode = 'run' AND method = 'PUT' GROUP BY ALL
 UNION ALL SELECT 'audit_rows', target_system, count(*) FROM audit_log GROUP BY ALL
@@ -259,3 +262,63 @@ def test_format_only_change_in_target_is_not_a_conflict(tmp_path, truth):
     assert all(final[k]["status"] == "done" for k in touched)
     assert all(final[k]["status"] == "conflict" for k in real)
     assert all(final[k]["error"] == "changed_in_target:phone" for k in real)
+
+
+class FlakyGetApi(SimulatedApi):
+    """Test-only API: the first two GETs of one record answer 500."""
+
+    def __init__(self, base: SimulatedApi, entity_id: str):
+        super().__init__(base.spec, base.state, base.faults, base.clock)
+        self.flaky, self.gets = entity_id, 0
+
+    def _respond(self, request, entity_id):
+        if request.method == "GET" and entity_id == self.flaky:
+            self.gets += 1
+            if self.gets <= 2:
+                return httpx.Response(500, json={"error": "internal_error"})
+        return super()._respond(request, entity_id)
+
+
+def audit_actions(con, system, entity_id):
+    return [r for r in con.execute(
+        "SELECT action, http_status, outcome FROM audit_log "
+        "WHERE target_system = ? AND entity_id = ? ORDER BY audit_seq",
+        [system, entity_id]).fetchall()]
+
+
+def test_transient_get_failure_is_retried(tmp_path, truth):
+    eid = entities(truth, "erp", "D1")[0]
+    with duckdb.connect(str(tmp_path / "w.duckdb")) as con:
+        run_diff(con, GOLDEN, EXPORTS, SimulatedClock().now())
+        clock = start_clock(con)
+        apis = fresh_apis(clock)
+        apis["erp"] = FlakyGetApi(apis["erp"], eid)
+        execute(con, apis, clock)
+        row = intents(con)[("erp", eid)]
+        actions = audit_actions(con, "erp", eid)
+        assert len(puts(con, "erp", eid)) == 1
+    assert (row["status"], row["attempts"], row["error"]) == ("done", 3, None)
+    assert actions == [("get", 500, "retry_scheduled"),
+                       ("get", 500, "retry_scheduled"),
+                       ("put", 200, "done")]
+
+
+def test_already_applied_change_is_done_without_put(tmp_path, truth):
+    eid = entities(truth, "webshop", "D2")[0]
+    with duckdb.connect(str(tmp_path / "w.duckdb")) as con:
+        run_diff(con, GOLDEN, EXPORTS, SimulatedClock().now())
+        clock = start_clock(con)
+        apis = fresh_apis(clock)
+        for field, change in intents(con)[("webshop", eid)]["changes"].items():
+            _set_live(apis["webshop"], eid, field, change["after"])
+        execute(con, apis, clock)
+        row = intents(con)[("webshop", eid)]
+        actions = audit_actions(con, "webshop", eid)
+        assert puts(con, "webshop", eid) == []
+        figures = {(n, sys): v for n, sys, v in con.execute(FIGURES_SQL).fetchall()}
+    # Not counted as written: one change fewer than the usual 145 fields.
+    n_fields = len(row["changes"])
+    assert figures[("fields_written", "webshop")] == 145 - n_fields
+    assert figures[("put_attempts", "webshop")] == 147 - 1
+    assert (row["status"], row["attempts"], row["error"]) == ("done", 0, None)
+    assert actions == [("skip_already_applied", 200, "done")]

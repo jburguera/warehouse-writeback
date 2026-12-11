@@ -20,7 +20,8 @@ CREATE TABLE IF NOT EXISTS audit_log (
     target_system   VARCHAR NOT NULL,
     entity_id       VARCHAR NOT NULL,
     action          VARCHAR NOT NULL CHECK (action IN
-        ('put', 'skip_not_found', 'skip_conflict')),
+        ('put', 'get', 'skip_not_found', 'skip_conflict',
+         'skip_already_applied')),
     http_status     INTEGER,
     outcome         VARCHAR NOT NULL,
     request_sha256  VARCHAR NOT NULL,

@@ -107,16 +107,22 @@ class Worker:
     # -- steps 1 and 2: shared by the real run and the dry run --------------
     def inspect(self, intent: dict) -> tuple[str, httpx.Response, list[str]]:
         """Returns (action, GET response, fields moved since the export).
-        action is put | skip_not_found | skip_conflict | get_error."""
+        action is put | skip_not_found | skip_conflict | skip_already_applied
+        | get_retry (429/5xx, try later) | get_error (other answers)."""
         system = intent["target_system"]
         got = self._send(system, "GET", intent["entity_id"])
         if got.status_code == 404:
             return "skip_not_found", got, []
+        if retryable(got.status_code):
+            return "get_retry", got, []
         if got.status_code != 200:
             return "get_error", got, []
         live = from_record(TARGETS[system], got.json())
-        moved = [f for f, c in sorted(intent["changes"].items())
-                 if not self._same(f, live[f], c["before"])]
+        changes = sorted(intent["changes"].items())
+        # A PUT that was stored but whose answer got lost: already done.
+        if all(self._same(f, live[f], c["after"]) for f, c in changes):
+            return "skip_already_applied", got, []
+        moved = [f for f, c in changes if not self._same(f, live[f], c["before"])]
         return ("skip_conflict" if moved else "put"), got, moved
 
     # -- one change ---------------------------------------------------------
@@ -130,6 +136,11 @@ class Worker:
             self._audit(intent, action, got, "conflict")
             return self._close(intent, "conflict", intent["attempts"],
                                "changed_in_target:" + "|".join(moved))
+        if action == "skip_already_applied":
+            self._audit(intent, action, got, "done")
+            return self._close(intent, "done", intent["attempts"], None)
+        if action == "get_retry":
+            return self._retry_later(intent, "get", got)
         if action == "get_error":
             return self._close(intent, "failed", intent["attempts"],
                                f"get_http_{got.status_code}")
@@ -139,14 +150,7 @@ class Worker:
         attempts = intent["attempts"] + 1
 
         if retryable(put.status_code):
-            if attempts >= MAX_ATTEMPTS:
-                self._audit(intent, "put", put, "retries_exhausted")
-                return self._close(intent, "failed", attempts, "retries_exhausted")
-            retry_after = put.headers.get("Retry-After")
-            wait = float(retry_after) if retry_after else backoff_seconds(attempts)
-            self._audit(intent, "put", put, "retry_scheduled")
-            return self._close(intent, "pending", attempts,
-                               f"http_{put.status_code}", wait=wait)
+            return self._retry_later(intent, "put", put)
 
         if put.is_success:
             # Read back: a 200 does not prove the value was stored.
@@ -162,6 +166,20 @@ class Worker:
         # Any other 4xx: retrying would give the same answer.
         self._audit(intent, "put", put, "failed")
         return self._close(intent, "failed", attempts, f"http_{put.status_code}")
+
+    def _retry_later(self, intent, action: str, response: httpx.Response) -> None:
+        """429/5xx on a GET or a PUT: both count in the same `attempts`.
+        Wait what Retry-After says, else 10-20-40-80 s; give up on the 5th."""
+        attempts = intent["attempts"] + 1
+        if attempts >= MAX_ATTEMPTS:
+            self._audit(intent, action, response, "retries_exhausted")
+            return self._close(intent, "failed", attempts, "retries_exhausted")
+        retry_after = response.headers.get("Retry-After")
+        wait = float(retry_after) if retry_after else backoff_seconds(attempts)
+        self._audit(intent, action, response, "retry_scheduled")
+        prefix = "get_http_" if action == "get" else "http_"
+        return self._close(intent, "pending", attempts,
+                           f"{prefix}{response.status_code}", wait=wait)
 
     def _audit(self, intent, action, response, outcome) -> None:
         audit.append(
