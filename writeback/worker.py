@@ -165,6 +165,12 @@ class Worker:
         if put.is_success:
             # Read back: a 200 does not prove the value was stored.
             check = self._send(system, "GET", entity_id)
+            if retryable(check.status_code):
+                # Stored or not, we cannot tell yet: try again later. The
+                # next inspect() finds `after` live and closes it as done.
+                self._audit(intent, "put", put, "unverified")
+                return self._retry_later({**intent, "attempts": attempts},
+                                         "get", check)
             stored = check.status_code == 200 and all(
                 from_record(TARGETS[system], check.json())[f] == v
                 for f, v in after.items())

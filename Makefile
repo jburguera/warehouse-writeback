@@ -12,7 +12,7 @@ setup:
 	$(VENV)/bin/python -m pip install --upgrade pip
 	$(VENV)/bin/python -m pip install -r requirements.txt
 
-# Regenerate the synthetic data/ files (seed 20261203).
+# Rebuild the synthetic data/ files (seed 20261203).
 data:
 	$(PY) -m generator --out data
 

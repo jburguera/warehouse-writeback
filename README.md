@@ -4,6 +4,8 @@
 
 > **Aviso:** proyecto de demostración. Todos los datos son sintéticos, generados con semilla por este repositorio, y los dos sistemas de destino son simulaciones que corren dentro del propio proceso. Ninguna persona, empresa ni API es real, y ninguna petición sale a la red.
 
+Continúa el proyecto `customer-identity-resolution`, sobre la misma empresa inventada: aquel construye la ficha limpia de cada persona y este la devuelve a los sistemas de origen.
+
 Devuelve las correcciones de la ficha limpia del almacén de datos a los sistemas que las necesitan (facturación y tienda online), sin pisar el trabajo de nadie y dejando rastro de todo. A esto se le suele llamar escritura de vuelta o *reverse ETL*.
 
 ## El problema
@@ -65,7 +67,7 @@ make all      # datos, tests, demo completa y docs/results.md
 | 7 | `writeback verify-audit` | Recorre la cadena de auditoría |
 | 8 | `writeback report` | Todas las cifras |
 
-Otras órdenes: `make data` (regenera `data/`), `make test` (pytest), `make clean` (borra `build/`).
+Otras órdenes: `make data` (vuelve a generar `data/`), `make test` (pytest), `make clean` (borra `build/`).
 
 ## Resultados
 
@@ -111,7 +113,6 @@ Cómo leer la tabla:
 - **Un solo robot.** La reclamación por lotes con caducidad está pensada para varios robots, pero DuckDB admite un solo proceso escribiendo y no se ha probado con concurrencia real.
 - **Lo que necesita a una persona se queda ahí.** `conflict` y `verification_failed` se dejan para que los revise alguien. No hay herramienta para resolverlos.
 - **Las APIs son simulaciones sencillas:** sin autenticación, sin tiempos de espera agotados y con fallos guionizados por registro.
-- **Si falla la lectura de comprobación** tras escribir (un 5xx justo en ese `GET`), el cambio acaba en `verification_failed`, aunque el dato quizá sí se guardó. Lo revisa una persona.
 - **El límite de 60 peticiones por minuto** se aplica dentro de un proceso, con el reloj simulado.
 
 ## Estructura

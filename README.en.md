@@ -4,6 +4,8 @@
 
 > **Notice:** demo project. All data is synthetic, generated from a fixed seed by this repository, and both target systems are simulations running inside the process itself. No person, company or API is real, and no request ever reaches the network.
 
+It continues the `customer-identity-resolution` project, about the same fictional company: that one builds the clean record of each person and this one sends it back to the source systems.
+
 Writes the corrections from the data warehouse's clean golden record back to the systems that need them (billing and online shop), without overwriting anybody's work and leaving a trace of everything. This is usually called *reverse ETL*.
 
 ## The problem
@@ -65,7 +67,7 @@ make all      # data, tests, full demo and docs/results.md
 | 7 | `writeback verify-audit` | Walks the audit chain |
 | 8 | `writeback report` | Every figure |
 
-Other commands: `make data` (regenerates `data/`), `make test` (pytest), `make clean` (removes `build/`).
+Other commands: `make data` (rebuilds `data/`), `make test` (pytest), `make clean` (removes `build/`).
 
 ## Results
 
@@ -111,7 +113,6 @@ How to read the table:
 - **One worker.** Batch claiming with expiry is designed for several workers, but DuckDB allows a single writing process and real concurrency has not been tested.
 - **What needs a person stays there.** `conflict` and `verification_failed` are left for someone to review. There is no tool to resolve them.
 - **The APIs are simple simulations:** no authentication, no timeouts, and faults scripted per record.
-- **If the read-back fails** after a write (a 5xx right on that `GET`), the change ends as `verification_failed` even if the value may have been stored. A person reviews it.
 - **The 60 requests per minute limit** applies within one process, on the simulated clock.
 
 ## Layout

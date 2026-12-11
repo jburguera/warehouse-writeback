@@ -15,6 +15,6 @@ jobs:
           python-version: "3.13"
       - run: make setup
       - run: make all
-      # make all regenerates data/, docs/results.md and the README figures:
+      # make all rebuilds data/, docs/results.md and the README figures:
       # any difference means something committed is out of date.
       - run: git diff --exit-code

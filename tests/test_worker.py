@@ -303,6 +303,41 @@ def test_transient_get_failure_is_retried(tmp_path, truth):
                        ("put", 200, "done")]
 
 
+class FlakyReadBackApi(SimulatedApi):
+    """Test-only API: accepts the PUT of one record, then answers 500 to
+    the read-back GET that follows it, once."""
+
+    def __init__(self, base: SimulatedApi, entity_id: str):
+        super().__init__(base.spec, base.state, base.faults, base.clock)
+        self.flaky, self.put_seen, self.failed = entity_id, False, False
+
+    def _respond(self, request, entity_id):
+        if entity_id == self.flaky:
+            if request.method == "PUT":
+                self.put_seen = True
+            elif self.put_seen and not self.failed:
+                self.failed = True
+                return httpx.Response(500, json={"error": "internal_error"})
+        return super()._respond(request, entity_id)
+
+
+def test_transient_read_back_failure_is_retried(tmp_path, truth):
+    eid = entities(truth, "erp", "D1")[0]
+    with duckdb.connect(str(tmp_path / "w.duckdb")) as con:
+        run_diff(con, GOLDEN, EXPORTS, SimulatedClock().now())
+        clock = start_clock(con)
+        apis = fresh_apis(clock)
+        apis["erp"] = FlakyReadBackApi(apis["erp"], eid)
+        execute(con, apis, clock)
+        row = intents(con)[("erp", eid)]
+        actions = audit_actions(con, "erp", eid)
+        assert len(puts(con, "erp", eid)) == 1
+    assert (row["status"], row["attempts"], row["error"]) == ("done", 2, None)
+    assert actions == [("put", 200, "unverified"),
+                       ("get", 500, "retry_scheduled"),
+                       ("skip_already_applied", 200, "done")]
+
+
 def test_already_applied_change_is_done_without_put(tmp_path, truth):
     eid = entities(truth, "webshop", "D2")[0]
     with duckdb.connect(str(tmp_path / "w.duckdb")) as con:
