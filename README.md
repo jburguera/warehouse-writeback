@@ -4,9 +4,11 @@
 
 > **Aviso:** proyecto de demostración. Todos los datos son sintéticos, generados con semilla por este repositorio, y los dos sistemas de destino son simulaciones que corren dentro del propio proceso. Ninguna persona, empresa ni API es real, y ninguna petición sale a la red.
 
-Continúa el proyecto `customer-identity-resolution`, sobre la misma empresa inventada: aquel construye la ficha limpia de cada persona y este la devuelve a los sistemas de origen.
+**Qué hace:** lleva las correcciones de la ficha limpia de cada cliente, que está en el almacén de datos, a los sistemas que se usan a diario (facturación y tienda online), sin pisar el trabajo de nadie y dejando rastro de todo. A esto se le llama escritura de vuelta o *reverse ETL*.
 
-Devuelve las correcciones de la ficha limpia del almacén de datos a los sistemas que las necesitan (facturación y tienda online), sin pisar el trabajo de nadie y dejando rastro de todo. A esto se le suele llamar escritura de vuelta o *reverse ETL*.
+**Tecnologías:** Python, DuckDB, SQL, httpx, pytest y GitHub Actions.
+
+**Qué demuestra:** cola de salida (*outbox*) sin duplicados, reintentos con espera creciente, límite de peticiones, detección de conflictos, ensayo previo y auditoría encadenada.
 
 ## El problema
 
@@ -47,7 +49,7 @@ Más detalle en [docs/como_funciona.md](docs/como_funciona.md) (una página, sin
 
 ## Cómo ejecutarlo
 
-Hace falta Python 3.11 o superior, `make` y `git`. No hace falta ninguna cuenta ni conexión.
+Hace falta Python 3.11 o superior y `make`. No hace falta ninguna cuenta ni conexión.
 
 ```bash
 make setup    # entorno virtual con las versiones fijadas
@@ -70,6 +72,8 @@ make all      # datos, tests, demo completa y docs/results.md
 Otras órdenes: `make data` (vuelve a generar `data/`), `make test` (pytest), `make clean` (borra `build/`).
 
 ## Resultados
+
+De 260 cambios que había que hacer, 230 se escriben y se comprueban. Los otros 30 quedan apartados, cada uno con su motivo, y una segunda ejecución no escribe nada.
 
 Salen de [docs/results.md](docs/results.md), que escribe un script desde la base tras la demo. Facturación es el sistema `erp` y tienda, `webshop`. La última columna compara con las cifras esperadas del diseño.
 
@@ -107,11 +111,22 @@ Cómo leer la tabla:
 - `protected_differences`: el NIF difiere, pero nunca se escribe.
 - `dry_run_puts` y `second_run_puts` a cero: el ensayo no escribe nada, y la segunda vuelta tampoco, porque no queda ningún cambio nuevo que mandar.
 
+## Los tres proyectos
+
+Forman una serie sobre la misma empresa inventada, Ciclos Ejemplo. Cada uno trae sus propios datos sintéticos y funciona solo, sin necesitar a los otros.
+
+| | Proyecto | Qué hace |
+|---|---|---|
+| 1 | [customer-identity-resolution](https://github.com/jburguera/customer-identity-resolution) | Une las cuentas repetidas y crea una ficha por persona |
+| 2 | **warehouse-writeback** (este proyecto) | Devuelve los datos corregidos a los sistemas de origen |
+| 3 | [customer-360-page](https://github.com/jburguera/customer-360-page) | Enseña la ficha de cada cliente, si los datos de la noche son fiables |
+
 ## Límites
 
 - **La auditoría no tiene ancla externa.** Detecta una fila cambiada, borrada en medio o fuera de orden, pero **no que se borre la última fila** (ni las últimas): lo que queda sigue siendo una cadena válida. Tampoco detecta que alguien con acceso a la base reescriba la cadena entera recalculando las huellas. Para eso habría que guardar la última huella fuera de la base, en otro sistema.
 - **Un solo robot.** La reclamación por lotes con caducidad está pensada para varios robots, pero DuckDB admite un solo proceso escribiendo y no se ha probado con concurrencia real.
 - **Lo que necesita a una persona se queda ahí.** `conflict` y `verification_failed` se dejan para que los revise alguien. No hay herramienta para resolverlos.
+- **Un cambio cerrado no vuelve solo a la cola,** tampoco el que falló porque la API estuvo caída. La comparación siguiente enseña la diferencia, pero no la vuelve a mandar.
 - **Las APIs son simulaciones sencillas:** sin autenticación, sin tiempos de espera agotados y con fallos guionizados por registro.
 - **El límite de 60 peticiones por minuto** se aplica dentro de un proceso, con el reloj simulado.
 

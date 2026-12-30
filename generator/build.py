@@ -20,6 +20,13 @@ SEED = 20261203
 N_PEOPLE = 440
 NOISY_D0 = 30  # D0 records whose export only differs in formatting
 
+# What happens to each record:
+#   D0 same values (some only in another format)   D1 old email   D2 old phone
+#   D3 old surnames   D4 old surnames, email and phone   D5 tax id differs
+#   D6 deleted in the target after the export
+#   F1 two 500 errors, then fine   F2 one 429 with Retry-After, then fine
+#   F3 always 500   F4 answers 200 but stores nothing
+#   C1 someone changed the email by hand after the export
 SCENARIO_COUNTS = {
     "erp": {"D0": 300, "D1": 40, "D2": 30, "D3": 20, "D4": 15, "D5": 10,
             "D6": 5, "F1": 5, "F2": 5, "F3": 3, "F4": 2, "C1": 5},

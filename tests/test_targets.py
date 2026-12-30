@@ -1,4 +1,4 @@
-"""Call the simulated APIs directly and check each scenario of SPEC 5.3."""
+"""Call the simulated APIs directly and check each scripted fault."""
 
 import json
 

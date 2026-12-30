@@ -1,4 +1,4 @@
--- Figures of SPEC section 8, one row per (figure, target_system).
+-- Figures of the whole run, one row per (figure, target_system).
 -- Everything is read from the working database: nothing is typed by hand.
 -- "First" and "second" diff or real run follow run_id order.
 -- A figure with no rows for a system is filled with 0 by writeback/report.py,

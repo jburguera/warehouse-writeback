@@ -2,7 +2,7 @@
 
 ## La situación
 
-Una empresa inventada tiene en su almacén de datos una ficha limpia de cada cliente. Su programa de facturación y su tienda online, en cambio, siguen con datos viejos: el correo antiguo, el teléfono mal escrito, un apellido a medias. Este proyecto lleva las correcciones de la ficha a esos dos sistemas.
+Ciclos Ejemplo, una empresa inventada, tiene en su almacén de datos una ficha limpia de cada cliente. Su programa de facturación y su tienda online, en cambio, siguen con datos viejos: el correo antiguo, el teléfono mal escrito, un apellido a medias. Este proyecto lleva las correcciones de la ficha a esos dos sistemas.
 
 ## Los cuatro pasos
 

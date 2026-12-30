@@ -1,4 +1,4 @@
-"""The worker: empties the outbox, one change at a time (SPEC 6.3).
+"""The worker: empties the outbox, one change at a time.
 
 For each change: read the live record, check nobody touched it since the
 export, write only the changed fields, and read again to confirm.
@@ -82,6 +82,13 @@ def backoff_seconds(attempts: int) -> float:
     return BASE_BACKOFF_SECONDS * 2 ** (attempts - 1)
 
 
+def wait_seconds(response: httpx.Response, attempts: int) -> float:
+    """What Retry-After says in seconds. Without it, or if it comes as a date
+    (also allowed by HTTP), the usual 10-20-40-80."""
+    retry_after = response.headers.get("Retry-After", "")
+    return float(retry_after) if retry_after.isdecimal() else backoff_seconds(attempts)
+
+
 def request_sha256(response: httpx.Response) -> str:
     req = response.request
     return audit.sha256_hex(f"{req.method} {req.url}\n".encode() + req.content)
@@ -152,6 +159,7 @@ class Worker:
         if action == "get_retry":
             return self._retry_later(intent, "get", got)
         if action == "get_error":
+            self._audit(intent, "get", got, "failed")
             return self._close(intent, "failed", intent["attempts"],
                                f"get_http_{got.status_code}")
 
@@ -190,8 +198,7 @@ class Worker:
         if attempts >= MAX_ATTEMPTS:
             self._audit(intent, action, response, "retries_exhausted")
             return self._close(intent, "failed", attempts, "retries_exhausted")
-        retry_after = response.headers.get("Retry-After")
-        wait = float(retry_after) if retry_after else backoff_seconds(attempts)
+        wait = wait_seconds(response, attempts)
         self._audit(intent, action, response, "retry_scheduled")
         prefix = "get_http_" if action == "get" else "http_"
         return self._close(intent, "pending", attempts,

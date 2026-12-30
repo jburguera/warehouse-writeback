@@ -1,5 +1,5 @@
 """The whole demo through the CLI, on a temporary folder, checked against
-tests/expected_figures.csv (SPEC section 8)."""
+tests/expected_figures.csv."""
 
 import csv
 from pathlib import Path

@@ -15,12 +15,12 @@ from writeback.clock import SimulatedClock
 from writeback.diff import run_diff
 from writeback.targets import TARGETS, SimulatedApi, from_record, write_json
 from writeback.worker import (RateLimiter, execute, max_requests_per_minute,
-                              start_clock)
+                              start_clock, wait_seconds)
 
 GOLDEN = DATA / "golden" / "golden_person.csv"
 EXPORTS = DATA / "exports"
 
-# SPEC section 8, per system: erp, webshop.
+# Expected figures per system: erp, webshop.
 EXPECTED = {
     "status_done": (115, 115),
     "status_failed_not_found": (5, 5),
@@ -336,6 +336,44 @@ def test_transient_read_back_failure_is_retried(tmp_path, truth):
     assert actions == [("put", 200, "unverified"),
                        ("get", 500, "retry_scheduled"),
                        ("skip_already_applied", 200, "done")]
+
+
+class ForbiddenGetApi(SimulatedApi):
+    """Test-only API: every GET of one record answers 403."""
+
+    def __init__(self, base: SimulatedApi, entity_id: str):
+        super().__init__(base.spec, base.state, base.faults, base.clock)
+        self.forbidden = entity_id
+
+    def _respond(self, request, entity_id):
+        if request.method == "GET" and entity_id == self.forbidden:
+            return httpx.Response(403, json={"error": "forbidden"})
+        return super()._respond(request, entity_id)
+
+
+def test_get_4xx_fails_without_retry_and_is_audited(tmp_path, truth):
+    eid = entities(truth, "erp", "D1")[0]
+    with duckdb.connect(str(tmp_path / "w.duckdb")) as con:
+        run_diff(con, GOLDEN, EXPORTS, SimulatedClock().now())
+        clock = start_clock(con)
+        apis = fresh_apis(clock)
+        apis["erp"] = ForbiddenGetApi(apis["erp"], eid)
+        execute(con, apis, clock)
+        row = intents(con)[("erp", eid)]
+        actions = audit_actions(con, "erp", eid)
+        assert puts(con, "erp", eid) == []
+    assert (row["status"], row["error"]) == ("failed", "get_http_403")
+    assert actions == [("get", 403, "failed")]
+
+
+@pytest.mark.parametrize("header, attempts, seconds", [
+    ({"Retry-After": "30"}, 1, 30),
+    ({}, 1, 10),
+    ({}, 4, 80),
+    ({"Retry-After": "Wed, 21 Oct 2026 07:28:00 GMT"}, 2, 20),  # a date: usual wait
+])
+def test_wait_seconds(header, attempts, seconds):
+    assert wait_seconds(httpx.Response(429, headers=header), attempts) == seconds
 
 
 def test_already_applied_change_is_done_without_put(tmp_path, truth):

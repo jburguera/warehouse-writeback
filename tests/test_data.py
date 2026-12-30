@@ -1,4 +1,4 @@
-"""The generated data matches the scenario table (SPEC 5.3) and value rules."""
+"""The generated data matches the scenario table and value rules."""
 
 import json
 import re
@@ -10,7 +10,7 @@ from generator.build import generate
 from tests.conftest import DATA
 from writeback.targets import TARGETS, export_column, from_record
 
-# Written independently from the generator: SPEC 5.3, (erp, webshop).
+# Written independently from the generator: (erp, webshop).
 SCENARIOS = {
     "D0": (300, 310), "D1": (40, 40), "D2": (30, 30), "D3": (20, 20),
     "D4": (15, 15), "D5": (10, 0), "D6": (5, 5), "F1": (5, 5), "F2": (5, 5),

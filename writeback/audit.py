@@ -1,7 +1,8 @@
 """Append-only audit log, chained by hashes.
 
-Each row stores the hash of the previous one, so changing, removing or
-reordering any row breaks the chain from that row on. Bodies are never
+Each row stores the hash of the previous one, so changing or
+reordering a row, or removing one from the middle, breaks the chain from
+there on (removing the last rows does not: see docs/decisions.md). Bodies are never
 stored, only their sha256: the log does not copy personal data.
 """
 

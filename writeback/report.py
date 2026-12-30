@@ -1,4 +1,4 @@
-"""`writeback report`: the figures of SPEC section 8, read from the database."""
+"""`writeback report`: the figures of the whole run, read from the database."""
 
 from pathlib import Path
 

@@ -4,9 +4,11 @@
 
 > **Notice:** demo project. All data is synthetic, generated from a fixed seed by this repository, and both target systems are simulations running inside the process itself. No person, company or API is real, and no request ever reaches the network.
 
-It continues the `customer-identity-resolution` project, about the same fictional company: that one builds the clean record of each person and this one sends it back to the source systems.
+**What it does:** takes the corrections in each customer's clean record, held in the data warehouse, to the systems people use every day (billing and online shop), without overwriting anybody's work and leaving a trace of everything. This is called *reverse ETL*.
 
-Writes the corrections from the data warehouse's clean golden record back to the systems that need them (billing and online shop), without overwriting anybody's work and leaving a trace of everything. This is usually called *reverse ETL*.
+**Built with:** Python, DuckDB, SQL, httpx, pytest and GitHub Actions.
+
+**What it shows:** outbox with no duplicates, retries with growing waits, rate limiting, conflict detection, dry run and a hash-chained audit log.
 
 ## The problem
 
@@ -71,6 +73,8 @@ Other commands: `make data` (rebuilds `data/`), `make test` (pytest), `make clea
 
 ## Results
 
+Of the 260 changes to make, 230 are written and verified. The other 30 are set aside, each with its reason, and a second run writes nothing.
+
 Taken from [docs/results.md](docs/results.md), written by a script from the database after the demo. Billing is the `erp` system and the shop is `webshop`. The last column compares with the figures expected by design.
 
 <!-- results:start -->
@@ -107,11 +111,22 @@ How to read the table:
 - `protected_differences`: the tax ID differs but is never written.
 - `dry_run_puts` and `second_run_puts` at zero: the dry run writes nothing, and neither does the second run, because no new change is left to send.
 
+## The three projects
+
+They form a series about the same made-up company, Ciclos Ejemplo. Each one brings its own synthetic data and runs on its own, without the others.
+
+| | Project | What it does |
+|---|---|---|
+| 1 | [customer-identity-resolution](https://github.com/jburguera/customer-identity-resolution) | Joins duplicate accounts and builds one record per person |
+| 2 | **warehouse-writeback** (this project) | Sends the corrected data back to the source systems |
+| 3 | [customer-360-page](https://github.com/jburguera/customer-360-page) | Shows each customer's record, if the night's data can be trusted |
+
 ## Limits
 
 - **The audit log has no external anchor.** It detects a row that was changed, removed from the middle or moved, but **not the removal of the last row** (or the last few): what is left is still a valid chain. Nor does it detect someone with database access rewriting the whole chain and recomputing the hashes. That would need the latest hash to be kept outside the database, in another system.
 - **One worker.** Batch claiming with expiry is designed for several workers, but DuckDB allows a single writing process and real concurrency has not been tested.
 - **What needs a person stays there.** `conflict` and `verification_failed` are left for someone to review. There is no tool to resolve them.
+- **A closed change does not go back to the outbox by itself,** not even one that failed because the API was down. The next diff shows the difference but does not send it again.
 - **The APIs are simple simulations:** no authentication, no timeouts, and faults scripted per record.
 - **The 60 requests per minute limit** applies within one process, on the simulated clock.
 
